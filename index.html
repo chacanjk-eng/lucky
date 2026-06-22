@@ -1,0 +1,1041 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>럭키 드로우 - 프리미엄 당첨자 뽑기 (클라우드 보존형)</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Vue 3 CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/vue/3.3.4/vue.global.prod.min.js"></script>
+    <!-- Canvas Confetti CDN (당첨시 폭죽 효과) -->
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Gmarket+Sans:wght@500;700&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #030014;
+            color: #f3f4f6;
+            overflow-x: hidden;
+        }
+        .gmarket-font {
+            font-family: 'Gmarket Sans', sans-serif;
+        }
+        /* 카드 흔들림 효과 (드럼롤 시 사용) */
+        @keyframes intense-shake {
+            0%, 100% { transform: translate(0, 0) rotate(0deg) scale(1); }
+            10% { transform: translate(-8px, -6px) rotate(-4deg) scale(1.05); }
+            20% { transform: translate(6px, 5px) rotate(3deg) scale(1.05); }
+            30% { transform: translate(-10px, 8px) rotate(-5deg) scale(1.1); }
+            40% { transform: translate(8px, -4px) rotate(4deg) scale(1.1); }
+            50% { transform: translate(-6px, -8px) rotate(-3deg) scale(1.15); }
+            60% { transform: translate(10px, 6px) rotate(5deg) scale(1.15); }
+            70% { transform: translate(-8px, 4px) rotate(-4deg) scale(1.1); }
+            80% { transform: translate(6px, -6px) rotate(3deg) scale(1.05); }
+            90% { transform: translate(-4px, 8px) rotate(-2deg) scale(1.05); }
+        }
+        .animate-intense-shake {
+            animation: intense-shake 0.15s infinite;
+        }
+        /* 은은한 배경 회전광 */
+        @keyframes slow-spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .animate-slow-spin {
+            animation: slow-spin 20s linear infinite;
+        }
+        /* 미려한 스크롤바 */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #030014;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #1e1b4b;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #312e81;
+        }
+        [v-cloak] {
+            display: none;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between selection:bg-purple-500 selection:text-white">
+
+    <div id="app" class="flex-grow flex flex-col" v-cloak>
+        
+        <!-- 데이터 로딩 인디케이터 (초기 접속 시 클라우드 동기화 대기) -->
+        <div v-if="!isDatabaseLoaded" class="fixed inset-0 bg-slate-950 z-50 flex flex-col justify-center items-center">
+            <div class="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-purple-500 mb-4"></div>
+            <p class="text-slate-400 text-sm tracking-wide font-medium">안전하게 클라우드 뽑기 데이터를 가져오는 중...</p>
+        </div>
+
+        <!-- 1단계: 설정 및 대상 등록 화면 -->
+        <div v-if="currentView === 'setup'" class="max-w-4xl w-full mx-auto p-6 my-auto">
+            <div class="text-center mb-8">
+                <span class="px-4 py-1.5 bg-gradient-to-r from-purple-600 to-indigo-600 text-xs font-bold uppercase tracking-wider rounded-full text-purple-100 shadow-lg shadow-purple-500/20">PREMIUM LUCKY DRAW</span>
+                <h1 class="gmarket-font text-4xl md:text-5xl font-black mt-4 bg-clip-text text-transparent bg-gradient-to-r from-purple-400 via-pink-500 to-indigo-400 drop-shadow">
+                    환상의 럭키 드로우 뽑기
+                </h1>
+                <p class="text-slate-400 mt-2 text-sm md:text-base">클릭 한 번으로 연출되는 무대 위 짜릿한 당첨의 순간을 선사합니다.</p>
+                
+                <!-- 클라우드 연동 상태 표시 배지 -->
+                <div class="flex justify-center mt-3" v-if="isCloudActive">
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-[11px] text-emerald-400 font-bold">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                        클라우드 자동 저장 활성화됨
+                    </span>
+                </div>
+            </div>
+
+            <!-- 메인 설정 박스 -->
+            <div class="bg-white/5 border border-white/10 rounded-2xl p-6 backdrop-blur-xl shadow-2xl space-y-6">
+                <!-- 이름 입력 세션 -->
+                <div>
+                    <label class="block text-sm font-bold text-slate-300 mb-2 flex justify-between">
+                        <span>대상자 이름 입력 <span class="text-xs text-purple-400 font-normal">(쉼표 또는 줄바꿈으로 구분)</span></span>
+                        <span class="text-xs text-indigo-400 cursor-pointer hover:underline" @click="loadSampleNames">💡 샘플 이름 채우기</span>
+                    </label>
+                    <textarea 
+                        v-model="rawNamesInput" 
+                        rows="6" 
+                        class="w-full bg-slate-900/80 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition"
+                        placeholder="홍길동, 임꺽정, 이순신, 강감찬, 유관순..."
+                    ></textarea>
+                </div>
+
+                <!-- 상품 목록 및 제한 수량 설정 -->
+                <div>
+                    <h3 class="text-sm font-bold text-slate-300 mb-3">상품 및 당첨 수량 제한 설정</h3>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <!-- 1등 -->
+                        <div class="bg-gradient-to-br from-amber-500/10 to-amber-900/10 border border-amber-500/30 rounded-xl p-4">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="text-amber-400 font-bold flex items-center gap-1.5">
+                                    🏆 1등 상품
+                                </span>
+                                <span class="text-xs text-amber-500/80">최대 10명</span>
+                            </div>
+                            <input v-model="prizes.first.name" type="text" class="w-full bg-slate-900/60 border border-amber-500/20 rounded-lg px-3 py-1.5 text-sm text-slate-200 mb-2 focus:outline-none focus:border-amber-500" placeholder="1등 상품명">
+                            <div class="flex items-center gap-2">
+                                <span class="text-xs text-slate-400">당첨 제한:</span>
+                                <input v-model.number="prizes.first.limit" type="number" min="1" max="10" class="w-20 bg-slate-900/80 border border-slate-700 rounded px-2 py-0.5 text-center text-sm text-amber-400 font-bold focus:outline-none">
+                                <span class="text-xs text-slate-400">명</span>
+                            </div>
+                        </div>
+                        <!-- 2등 -->
+                        <div class="bg-gradient-to-br from-slate-300/10 to-slate-500/10 border border-slate-400/30 rounded-xl p-4">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="text-slate-300 font-bold flex items-center gap-1.5">
+                                    🥈 2등 상품
+                                </span>
+                                <span class="text-xs text-slate-400">최대 50명</span>
+                            </div>
+                            <input v-model="prizes.second.name" type="text" class="w-full bg-slate-900/60 border border-slate-400/20 rounded-lg px-3 py-1.5 text-sm text-slate-200 mb-2 focus:outline-none focus:border-slate-400" placeholder="2등 상품명">
+                            <div class="flex items-center gap-2">
+                                <span class="text-xs text-slate-400">당첨 제한:</span>
+                                <input v-model.number="prizes.second.limit" type="number" min="1" max="50" class="w-20 bg-slate-900/80 border border-slate-700 rounded px-2 py-0.5 text-center text-sm text-slate-300 font-bold focus:outline-none">
+                                <span class="text-xs text-slate-400">명</span>
+                            </div>
+                        </div>
+                        <!-- 3등 -->
+                        <div class="bg-gradient-to-br from-amber-700/10 to-amber-900/10 border border-amber-700/30 rounded-xl p-4">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="text-amber-600 font-bold flex items-center gap-1.5">
+                                    🥉 3등 상품
+                                </span>
+                                <span class="text-xs text-amber-700/80">최대 50명</span>
+                            </div>
+                            <input v-model="prizes.third.name" type="text" class="w-full bg-slate-900/60 border border-amber-700/20 rounded-lg px-3 py-1.5 text-sm text-slate-200 mb-2 focus:outline-none focus:border-amber-700" placeholder="3등 상품명">
+                            <div class="flex items-center gap-2">
+                                <span class="text-xs text-slate-400">당첨 제한:</span>
+                                <input v-model.number="prizes.third.limit" type="number" min="1" max="50" class="w-20 bg-slate-900/80 border border-slate-700 rounded px-2 py-0.5 text-center text-sm text-amber-600 font-bold focus:outline-none">
+                                <span class="text-xs text-slate-400">명</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 뽑기 확률 모드 설정 및 꽝 설정 -->
+                <div class="border-t border-white/5 pt-5 grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div>
+                        <label class="block text-sm font-bold text-slate-300 mb-2">꽝(참가상) 존재 여부</label>
+                        <div class="flex gap-4">
+                            <button 
+                                @click="includeBlank = true"
+                                :class="includeBlank ? 'bg-purple-600 text-white' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'"
+                                class="flex-1 py-2.5 rounded-xl font-bold transition text-sm">
+                                꽝 있음 (참가상 지급)
+                            </button>
+                            <button 
+                                @click="includeBlank = false"
+                                :class="!includeBlank ? 'bg-purple-600 text-white' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'"
+                                class="flex-1 py-2.5 rounded-xl font-bold transition text-sm">
+                                꽝 없음 (100% 상위 당첨)
+                            </button>
+                        </div>
+                    </div>
+
+                    <div v-if="includeBlank">
+                        <label class="block text-sm font-bold text-slate-300 mb-2">꽝 당첨 빈도 (뽑기 확률)</label>
+                        <div class="flex gap-2">
+                            <button 
+                                v-for="mode in probabilityModes" 
+                                :key="mode.value"
+                                @click="currentProbMode = mode.value"
+                                :class="currentProbMode === mode.value ? 'bg-indigo-600 text-white border-transparent' : 'bg-slate-800 text-slate-400 hover:bg-slate-700 border-transparent'"
+                                class="flex-1 py-2.5 rounded-xl font-bold transition text-xs border">
+                                {{ mode.name }}
+                            </button>
+                        </div>
+                    </div>
+                    <div v-else class="flex flex-col justify-end">
+                        <p class="text-xs text-indigo-400 bg-indigo-950/40 border border-indigo-900/50 rounded-xl p-3 leading-relaxed">
+                            ※ 꽝 없음 상태에서는 후보가 뽑힐 때마다 무조건 남은 1등, 2등, 3등 상품 중에서 무작위로 지급됩니다. 모든 상품이 소진되면 자동으로 참가상으로 대체됩니다.
+                        </p>
+                    </div>
+                </div>
+
+                <!-- 시작 버튼 -->
+                <button 
+                    @click="startEvent" 
+                    class="w-full bg-gradient-to-r from-purple-600 via-fuchsia-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold py-4 px-8 rounded-xl shadow-lg shadow-purple-500/25 transition transform active:scale-[0.98] text-lg gmarket-font flex items-center justify-center gap-2">
+                    🎯 럭키 드로우 개막하기
+                </button>
+            </div>
+        </div>
+
+        <!-- 2단계: 후보 리스트 판넬 (대시보드) 화면 -->
+        <div v-if="currentView === 'board'" class="max-w-6xl w-full mx-auto p-6 space-y-6">
+            
+            <!-- 상단 바 -->
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white/5 border border-white/10 rounded-2xl p-5 backdrop-blur-md">
+                <div>
+                    <div class="flex items-center gap-3">
+                        <h2 class="gmarket-font text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-purple-400 to-indigo-300">
+                            ⚡ 실시간 추첨 제어 대시보드
+                        </h2>
+                        <!-- 동기화 활성화 배지 -->
+                        <span v-if="isCloudActive" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-[10px] text-emerald-400 font-bold">
+                            <span class="w-1 h-1 rounded-full bg-emerald-500 animate-pulse"></span>
+                            클라우드 동기화 중
+                        </span>
+                    </div>
+                    <p class="text-slate-400 text-xs mt-1">뽑기를 진행할 후보의 이름을 클릭하면 해당 후보의 뽑기가 전광판에서 펼쳐집니다. (모든 당첨 내역은 자동 보존됩니다)</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-3">
+                    <button 
+                        @click="showResetModal = true" 
+                        class="bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400 text-xs font-bold px-4 py-2.5 rounded-xl transition flex items-center gap-1.5">
+                        🔄 초기화하기
+                    </button>
+                    <button 
+                        @click="currentView = 'setup'" 
+                        class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-bold px-4 py-2.5 rounded-xl transition flex items-center gap-1.5">
+                        ⚙️ 설정 변경
+                    </button>
+                </div>
+            </div>
+
+            <!-- 실시간 남은 수량 현황판 -->
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <!-- 1등 -->
+                <div class="bg-gradient-to-br from-amber-500/10 via-slate-950 to-slate-950 border border-amber-500/30 rounded-xl p-4 relative overflow-hidden">
+                    <div class="absolute right-2 bottom-0 text-7xl opacity-5 pointer-events-none">🏆</div>
+                    <p class="text-xs text-amber-500/80 font-bold mb-1">🏆 1등 현황</p>
+                    <h4 class="text-base font-bold text-slate-200 truncate" :title="prizes.first.name">{{ prizes.first.name }}</h4>
+                    <p class="text-2xl font-black mt-2 text-amber-400">
+                        {{ prizes.first.limit - getWonCount('first') }} <span class="text-xs text-slate-500 font-normal">/ {{ prizes.first.limit }} 남음</span>
+                    </p>
+                </div>
+                <!-- 2등 -->
+                <div class="bg-gradient-to-br from-slate-400/10 via-slate-950 to-slate-950 border border-slate-400/30 rounded-xl p-4 relative overflow-hidden">
+                    <div class="absolute right-2 bottom-0 text-7xl opacity-5 pointer-events-none">🥈</div>
+                    <p class="text-xs text-slate-400 font-bold mb-1">🥈 2등 현황</p>
+                    <h4 class="text-base font-bold text-slate-200 truncate" :title="prizes.second.name">{{ prizes.second.name }}</h4>
+                    <p class="text-2xl font-black mt-2 text-slate-300">
+                        {{ prizes.second.limit - getWonCount('second') }} <span class="text-xs text-slate-500 font-normal">/ {{ prizes.second.limit }} 남음</span>
+                    </p>
+                </div>
+                <!-- 3등 -->
+                <div class="bg-gradient-to-br from-amber-700/10 via-slate-950 to-slate-950 border border-amber-700/30 rounded-xl p-4 relative overflow-hidden">
+                    <div class="absolute right-2 bottom-0 text-7xl opacity-5 pointer-events-none">🥉</div>
+                    <p class="text-xs text-amber-600 font-bold mb-1">🥉 3등 현황</p>
+                    <h4 class="text-base font-bold text-slate-200 truncate" :title="prizes.third.name">{{ prizes.third.name }}</h4>
+                    <p class="text-2xl font-black mt-2 text-amber-600">
+                        {{ prizes.third.limit - getWonCount('third') }} <span class="text-xs text-slate-500 font-normal">/ {{ prizes.third.limit }} 남음</span>
+                    </p>
+                </div>
+                <!-- 총 진행도 -->
+                <div class="bg-gradient-to-br from-purple-600/10 via-slate-950 to-slate-950 border border-purple-500/30 rounded-xl p-4 relative overflow-hidden">
+                    <div class="absolute right-2 bottom-0 text-7xl opacity-5 pointer-events-none">🔥</div>
+                    <p class="text-xs text-purple-400 font-bold mb-1">🔥 추첨 진행도</p>
+                    <h4 class="text-base font-bold text-slate-200">전체 대상 인원</h4>
+                    <p class="text-2xl font-black mt-2 text-purple-400">
+                        {{ getDrawnCount() }} <span class="text-xs text-slate-500 font-normal">/ {{ candidates.length }} 완료</span>
+                    </p>
+                </div>
+            </div>
+
+            <!-- 대상 이름 리스트 제어 영역 -->
+            <div class="bg-white/5 border border-white/10 rounded-2xl p-6 backdrop-blur-md space-y-4">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div class="flex items-center gap-3">
+                        <span class="text-sm font-bold text-slate-300">상태 필터:</span>
+                        <div class="inline-flex rounded-lg bg-slate-900 p-0.5 border border-slate-800">
+                            <button 
+                                v-for="tab in ['all', 'ready', 'completed']" 
+                                :key="tab"
+                                @click="activeTab = tab"
+                                :class="activeTab === tab ? 'bg-purple-600 text-white font-bold' : 'text-slate-400 hover:text-slate-200'"
+                                class="px-3 py-1 rounded-md text-xs transition">
+                                {{ tab === 'all' ? '전체' : tab === 'ready' ? '대기중' : '추첨완료' }}
+                            </button>
+                        </div>
+                    </div>
+                    <!-- 이름 검색 -->
+                    <div class="relative w-full md:w-64">
+                        <input 
+                            v-model="searchQuery" 
+                            type="text" 
+                            placeholder="이름으로 검색..." 
+                            class="w-full bg-slate-900 border border-slate-700 rounded-xl pl-9 pr-4 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-purple-500 focus:border-transparent transition"
+                        >
+                        <span class="absolute left-3 top-2.5 text-slate-500 text-xs">🔍</span>
+                    </div>
+                </div>
+
+                <!-- 후보 그리드 판넬 -->
+                <div v-if="filteredCandidates.length > 0" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 max-h-[60vh] overflow-y-auto pr-2">
+                    <div 
+                        v-for="person in filteredCandidates" 
+                        :key="person.name"
+                        @click="handleCandidateClick(person)"
+                        :class="[
+                            person.drawn 
+                                ? 'bg-slate-900/60 border-slate-800 text-slate-500 cursor-not-allowed opacity-60' 
+                                : 'bg-slate-800/50 hover:bg-slate-800 hover:border-purple-500/50 cursor-pointer text-slate-100 shadow-md shadow-purple-950/10 hover:shadow-purple-500/10 hover:-translate-y-0.5'
+                        ]"
+                        class="border rounded-xl p-4 transition-all duration-300 relative group overflow-hidden">
+                        
+                        <div class="flex flex-col items-center justify-center text-center py-2">
+                            <!-- 대기중 아이콘 또는 등수 마크 -->
+                            <div v-if="!person.drawn" class="w-10 h-10 rounded-full bg-purple-950/50 border border-purple-500/20 flex items-center justify-center mb-3 text-purple-400 group-hover:scale-110 transition duration-300">
+                                🎁
+                            </div>
+                            <div v-else class="w-10 h-10 rounded-full flex items-center justify-center mb-3" :class="getPrizeBadgeClass(person.prizeKey)">
+                                {{ getPrizeEmoji(person.prizeKey) }}
+                            </div>
+
+                            <span class="font-bold text-sm tracking-wide block max-w-full truncate">{{ person.name }}</span>
+                            
+                            <!-- 결과 서브텍스트 -->
+                            <span v-if="person.drawn" class="text-[10px] mt-1.5 font-bold tracking-tight block max-w-full truncate" :class="getPrizeTextClass(person.prizeKey)">
+                                {{ person.prizeName }}
+                            </span>
+                            <span v-else class="text-[10px] text-purple-400/70 mt-1.5 block group-hover:text-purple-400 transition">
+                                클릭 시 추첨 시작
+                            </span>
+                        </div>
+
+                        <!-- 멋진 오버레이 호버 보더 효과 -->
+                        <div v-if="!person.drawn" class="absolute inset-0 border border-purple-500 opacity-0 group-hover:opacity-100 pointer-events-none rounded-xl transition duration-300"></div>
+                    </div>
+                </div>
+                
+                <!-- 검색결과 없음 -->
+                <div v-else class="text-center py-12 border border-dashed border-slate-800 rounded-xl">
+                    <p class="text-slate-500 text-sm">해당하는 참가자가 존재하지 않습니다.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- 3단계: 극적인 당첨 결과 연출 화면 (카운트다운 및 최종 오픈) -->
+        <div v-if="currentView === 'reveal'" class="fixed inset-0 bg-slate-950 z-50 flex flex-col justify-center items-center overflow-hidden">
+            <!-- 미려한 우주 및 오라 배경 효과 -->
+            <div class="absolute inset-0 bg-gradient-to-t from-slate-950 via-purple-950/20 to-indigo-950/20 pointer-events-none"></div>
+            <div class="absolute w-[500px] h-[500px] bg-purple-600/10 rounded-full blur-[120px] -top-40 -left-40 animate-slow-spin pointer-events-none"></div>
+            <div class="absolute w-[500px] h-[500px] bg-indigo-600/10 rounded-full blur-[120px] -bottom-40 -right-40 animate-slow-spin pointer-events-none"></div>
+
+            <!-- 1단계: 개봉 전 대기 및 카운트다운 진행 상태 -->
+            <div v-if="revealState === 'waiting' || revealState === 'counting'" class="relative flex flex-col items-center justify-center text-center p-6 z-10 max-w-xl w-full">
+                <!-- 후보명 노출 -->
+                <div class="mb-4">
+                    <span class="px-4 py-1 bg-white/5 border border-white/10 rounded-full text-xs font-bold text-slate-400">LUCKY DRAW CHALLENGER</span>
+                </div>
+                <h2 class="gmarket-font text-5xl md:text-6xl font-black text-white drop-shadow-md mb-8 animate-pulse">
+                    {{ activeCandidate.name }} <span class="text-2xl font-medium text-slate-400">님</span>
+                </h2>
+
+                <!-- 둥둥 뜨고 화려하게 흔들리는 미지의 선물 상자 -->
+                <div 
+                    :class="{'animate-intense-shake': revealState === 'counting'}" 
+                    class="w-64 h-64 md:w-80 md:h-80 flex items-center justify-center relative cursor-pointer select-none transition duration-500"
+                    @click="startCountdown">
+                    
+                    <!-- 신비로운 아우라광 -->
+                    <div class="absolute inset-0 bg-gradient-to-r from-purple-500 to-indigo-500 rounded-full blur-3xl opacity-30 animate-pulse"></div>
+                    
+                    <!-- 선물상자 일러스트 (SVG) -->
+                    <svg class="w-48 h-48 md:w-60 md:h-60 relative z-10 drop-shadow-[0_0_35px_rgba(168,85,247,0.4)]" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M20 12V21C20 21.5523 19.5523 22 19 22H5C4.44772 22 4 21.5523 4 21V12" stroke="#a855f7" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                        <path d="M22 7V11C22 11.5523 21.5523 12 21 12H3C2.44772 12 2 11.5523 2 11V7C2 6.44772 2.44772 6 3 6H21C21.5523 6 22 6.44772 22 7Z" fill="#7c3aed" stroke="#c084fc" stroke-width="1.5"/>
+                        <path d="M12 22V6" stroke="#c084fc" stroke-width="1.5" stroke-dasharray="2 2"/>
+                        <path d="M12 6C12 6 10.5 2 7.5 2C4.5 2 4.5 6 7.5 6H12ZM12 6C12 6 13.5 2 16.5 2C19.5 2 19.5 6 16.5 6H12Z" fill="#f43f5e" stroke="#fda4af" stroke-width="1.5" stroke-linejoin="round"/>
+                    </svg>
+                </div>
+
+                <!-- 안내 안내선 -->
+                <div class="mt-8 min-h-[4rem]">
+                    <button 
+                        v-if="revealState === 'waiting'" 
+                        @click="startCountdown"
+                        class="bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold py-3 px-8 rounded-full shadow-lg shadow-purple-500/25 transition transform hover:scale-105 active:scale-95 text-sm md:text-base animate-bounce">
+                        🎁 클릭해서 상자 개봉하기
+                    </button>
+                    <div v-if="revealState === 'counting'" class="space-y-2">
+                        <p class="text-slate-400 font-bold tracking-widest text-xs uppercase animate-pulse">결과 추출 및 당첨 상자 오픈 중...</p>
+                        <h3 class="gmarket-font text-5xl font-black text-purple-400 animate-ping">
+                            {{ countdownNumber }}
+                        </h3>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2단계: 카운트다운 완료 후 대망의 당첨 공개 연출 -->
+            <div v-if="revealState === 'opened'" class="relative flex flex-col items-center justify-center text-center p-6 z-10 max-w-2xl w-full">
+                <!-- 폭죽 회전광 데코레이션 배경 -->
+                <div class="absolute w-[400px] h-[400px] md:w-[600px] md:h-[600px] bg-gradient-to-r from-purple-500/20 via-pink-500/0 to-indigo-500/20 rounded-full animate-slow-spin pointer-events-none"></div>
+
+                <div class="space-y-1 mt-6">
+                    <span class="px-5 py-1.5 bg-white/10 border border-white/20 rounded-full text-xs font-bold tracking-widest text-purple-200">
+                        🎉 CONGRATULATIONS 🎉
+                    </span>
+                    <h2 class="gmarket-font text-3xl md:text-4xl font-extrabold text-white pt-6">
+                        {{ activeCandidate.name }} 님의 당첨 결과!
+                    </h2>
+                </div>
+
+                <!-- 극적인 등수 카드 노출 -->
+                <div class="my-8 transform scale-100 transition-all duration-700 animate-bounce">
+                    <div 
+                        class="px-8 py-10 md:px-16 md:py-12 rounded-3xl border-2 shadow-2xl backdrop-blur-2xl relative overflow-hidden flex flex-col items-center"
+                        :class="getPrizeCardClass(activeCandidate.prizeKey)">
+                        
+                        <!-- 은은한 광원 효과 -->
+                        <div class="absolute -inset-10 bg-white/10 blur-xl opacity-30 transform -skew-x-12 pointer-events-none"></div>
+
+                        <!-- 등수 타이틀 -->
+                        <span class="text-lg font-black tracking-widest block uppercase mb-2">
+                            {{ activeCandidate.prizeKey === 'first' ? '🏆 1등 당첨' : activeCandidate.prizeKey === 'second' ? '🥈 2등 당첨' : activeCandidate.prizeKey === 'third' ? '🥉 3등 당첨' : '🎁 참가상' }}
+                        </span>
+
+                        <!-- 등수 엠블럼 이모지 -->
+                        <div class="text-7xl md:text-8xl my-4 filter drop-shadow">
+                            {{ getPrizeEmoji(activeCandidate.prizeKey) }}
+                        </div>
+
+                        <!-- 당첨 상품명 -->
+                        <h1 class="gmarket-font text-3xl md:text-5xl font-black tracking-tight drop-shadow-md text-white mt-4 break-all max-w-lg leading-snug">
+                            {{ activeCandidate.prizeName }}
+                        </h1>
+                    </div>
+                </div>
+
+                <!-- 메인 보드로 귀환 버튼 -->
+                <button 
+                    @click="closeReveal"
+                    class="bg-white text-slate-950 hover:bg-slate-100 font-bold py-3.5 px-12 rounded-full shadow-2xl transition transform hover:scale-105 active:scale-95 text-base md:text-lg z-20">
+                    대시보드로 돌아가기
+                </button>
+            </div>
+        </div>
+
+        <!-- 4단계: 전체 데이터 초기화 방지 확인 커스텀 모달 -->
+        <div v-if="showResetModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 space-y-6">
+                <div class="text-center space-y-2">
+                    <div class="w-12 h-12 bg-red-500/10 border border-red-500/20 text-red-400 rounded-full flex items-center justify-center mx-auto text-xl">
+                        ⚠️
+                    </div>
+                    <h3 class="text-lg font-bold text-white">정말로 뽑기 데이터를 리셋하시겠습니까?</h3>
+                    <p class="text-slate-400 text-sm leading-relaxed">
+                        현재까지 진행된 당첨 기록과 후보 명단 데이터가 모두 지워집니다. 이 작업은 되돌릴 수 없습니다.
+                    </p>
+                </div>
+                <div class="flex gap-3">
+                    <button @click="showResetModal = false" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-2.5 rounded-xl transition text-sm">
+                        취소
+                    </button>
+                    <button @click="resetEvent" class="flex-1 bg-red-600 hover:bg-red-500 text-white font-bold py-2.5 rounded-xl transition text-sm">
+                        네, 초기화합니다
+                    </button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- 하단 라이선스 및 제작 가이드 푸터 -->
+    <footer class="py-4 border-t border-white/5 bg-slate-950/80 text-center text-xs text-slate-600">
+        <p>© 2026 Premium Lucky Draw System. All Rights Reserved. (실시간 클라우드 데이터베이스 세이브 탑재)</p>
+    </footer>
+
+    <!-- Firebase SDK & Custom Sync Scripts (type="module") -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInWithCustomToken, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const { createApp, ref, computed, watch, onMounted } = Vue;
+
+        // Firebase 글로벌 설정 주입받기
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'lucky-draw-app';
+        let db = null;
+        let auth = null;
+        let isCloudActive = false;
+
+        if (typeof __firebase_config !== 'undefined') {
+            try {
+                const firebaseConfig = JSON.parse(__firebase_config);
+                const app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+                isCloudActive = true;
+            } catch (e) {
+                console.error("Firebase Initialization Failed:", e);
+            }
+        }
+
+        createApp({
+            setup() {
+                // 상태값 리스트
+                const currentView = ref('setup'); // setup | board | reveal
+                const rawNamesInput = ref('');
+                const includeBlank = ref(true); // 꽝 존재 여부
+                const currentProbMode = ref('normal'); // normal | spicy
+                const activeTab = ref('all'); // all | ready | completed
+                const searchQuery = ref('');
+                
+                // 모달 및 로딩 처리용
+                const showResetModal = ref(false);
+                const isDatabaseLoaded = ref(false); // DB 연동 완료 전까지 대기 스크린 제공
+
+                // 상품 구성 설정 (기본 최댓값 요구조건인 10, 50, 50 세팅)
+                const prizes = ref({
+                    first: { name: '맥북 프로 14인치', limit: 10, won: 0 },
+                    second: { name: '아이패드 에어', limit: 50, won: 0 },
+                    third: { name: '교촌치킨 세트 기프티콘', limit: 50, won: 0 },
+                    blank: { name: '달콤한 고급 수제 막대 사탕', limit: 9999, won: 0 }
+                });
+
+                // 확률 설정 모드 리스트
+                const probabilityModes = [
+                    { name: '일반 모드 (균형)', value: 'normal' },
+                    { name: '매운맛 모드 (당첨희박)', value: 'spicy' }
+                ];
+
+                // 후보군 리스트 (객체 구조: { name: string, drawn: boolean, prizeKey: string|null, prizeName: string|null })
+                const candidates = ref([]);
+
+                // 애니메이션 연출 중 상태 관리
+                const activeCandidate = ref(null);
+                const revealState = ref('waiting'); // waiting | counting | opened
+                const countdownNumber = ref(3);
+
+                // 오디오 컨텍스트 저장용
+                let audioCtx = null;
+
+                // 클라우드 동기화 억제 플래그 (무한 루프 방지용)
+                let isSyncingFromCloud = false;
+
+                // Web Audio API 오디오 합성 장치 초기화
+                const initAudio = () => {
+                    if (!audioCtx) {
+                        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                    }
+                    if (audioCtx.state === 'suspended') {
+                        audioCtx.resume();
+                    }
+                };
+
+                // 드럼롤의 소형 타악 사운드 (Thump) 제어
+                const playThump = (time, frequency = 75) => {
+                    if (!audioCtx) return;
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    
+                    osc.frequency.setValueAtTime(frequency, time);
+                    osc.frequency.exponentialRampToValueAtTime(0.01, time + 0.12);
+                    
+                    gain.gain.setValueAtTime(0.35, time);
+                    gain.gain.exponentialRampToValueAtTime(0.01, time + 0.12);
+                    
+                    osc.start(time);
+                    osc.stop(time + 0.13);
+                };
+
+                // 팡파르 사운드 제어
+                const playClimax = () => {
+                    if (!audioCtx) return;
+                    const now = audioCtx.currentTime;
+
+                    // 화려한 아르페지오 코드음
+                    const notes = [523.25, 659.25, 783.99, 1046.50, 1318.51]; // C5, E5, G5, C6, E6
+                    notes.forEach((freq, idx) => {
+                        const osc = audioCtx.createOscillator();
+                        const gain = audioCtx.createGain();
+                        
+                        osc.type = 'triangle';
+                        osc.connect(gain);
+                        gain.connect(audioCtx.destination);
+                        
+                        osc.frequency.setValueAtTime(freq, now + idx * 0.06);
+                        gain.gain.setValueAtTime(0.25, now + idx * 0.06);
+                        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.06 + 1.8);
+                        
+                        osc.start(now + idx * 0.06);
+                        osc.stop(now + idx * 0.06 + 2.0);
+                    });
+
+                    // 폭발하는 저음 베이스 스윕 사운드
+                    const explosion = audioCtx.createOscillator();
+                    const explosionGain = audioCtx.createGain();
+                    
+                    explosion.type = 'sawtooth';
+                    explosion.connect(explosionGain);
+                    explosionGain.connect(audioCtx.destination);
+                    
+                    explosion.frequency.setValueAtTime(140, now);
+                    explosion.frequency.exponentialRampToValueAtTime(25, now + 1.2);
+                    
+                    explosionGain.gain.setValueAtTime(0.45, now);
+                    explosionGain.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
+                    
+                    explosion.start(now);
+                    explosion.stop(now + 1.3);
+                };
+
+                // 샘플데이터 채우기
+                const loadSampleNames = () => {
+                    const sampleList = [
+                        "김민준", "이서연", "박도현", "최지우", "정예준", "한지원", "강건우", "윤서현", "조민서", "임서진",
+                        "오지안", "서우진", "신채원", "송준우", "한소희", "공유", "김태리", "이도현", "송혜교", "임시완",
+                        "안은진", "지창욱", "남궁민", "박은빈", "정해인", "손예진", "현빈", "이동욱", "조인성", "김수현"
+                    ];
+                    rawNamesInput.value = sampleList.join(', ');
+                };
+
+                // 이벤트 개시 (후보 이름 가공 및 뷰 전환)
+                const startEvent = () => {
+                    if (!rawNamesInput.value.trim()) {
+                        alert("뽑기를 진행할 후보들의 이름을 최소 1명 이상 입력해 주세요!");
+                        return;
+                    }
+
+                    const parsedNames = rawNamesInput.value
+                        .split(/[,\n]/)
+                        .map(n => n.trim())
+                        .filter(n => n.length > 0);
+
+                    if (parsedNames.length === 0) {
+                        alert("올바른 이름을 입력해 주세요!");
+                        return;
+                    }
+
+                    const uniqueNames = [...new Set(parsedNames)];
+
+                    candidates.value = uniqueNames.map(name => ({
+                        name: name,
+                        drawn: false,
+                        prizeKey: null,
+                        prizeName: null
+                    }));
+
+                    // 당첨 누적 수치 리셋
+                    prizes.value.first.won = 0;
+                    prizes.value.second.won = 0;
+                    prizes.value.third.won = 0;
+                    prizes.value.blank.won = 0;
+
+                    currentView.value = 'board';
+                };
+
+                // 추첨 리셋
+                const resetEvent = () => {
+                    candidates.value = [];
+                    currentView.value = 'setup';
+                    showResetModal.value = false;
+                };
+
+                // 필터링 적용 후보군 목록 리턴
+                const filteredCandidates = computed(() => {
+                    let result = candidates.value;
+
+                    if (activeTab.value === 'ready') {
+                        result = result.filter(c => !c.drawn);
+                    } else if (activeTab.value === 'completed') {
+                        result = result.filter(c => c.drawn);
+                    }
+
+                    if (searchQuery.value.trim() !== '') {
+                        const query = searchQuery.value.trim().toLowerCase();
+                        result = result.filter(c => c.name.toLowerCase().includes(query));
+                    }
+
+                    return result;
+                });
+
+                // 특정 등수의 실시간 누적 당첨수 확인용
+                const getWonCount = (prizeKey) => {
+                    return candidates.value.filter(c => c.drawn && c.prizeKey === prizeKey).length;
+                };
+
+                // 총 추첨자 수 확인용
+                const getDrawnCount = () => {
+                    return candidates.value.filter(c => c.drawn).length;
+                };
+
+                // 등수별 뱃지 스타일 리턴
+                const getPrizeBadgeClass = (prizeKey) => {
+                    switch (prizeKey) {
+                        case 'first': return 'bg-amber-500/10 border border-amber-500/30 text-amber-400';
+                        case 'second': return 'bg-slate-400/10 border border-slate-400/30 text-slate-300';
+                        case 'third': return 'bg-amber-700/10 border border-amber-700/30 text-amber-600';
+                        default: return 'bg-slate-800 border border-slate-700 text-slate-400';
+                    }
+                };
+
+                // 등수별 뱃지 텍스트 컬러 리턴
+                const getPrizeTextClass = (prizeKey) => {
+                    switch (prizeKey) {
+                        case 'first': return 'text-amber-400';
+                        case 'second': return 'text-slate-300';
+                        case 'third': return 'text-amber-600';
+                        default: return 'text-slate-400';
+                    }
+                };
+
+                // 등수별 이모지 매칭
+                const getPrizeEmoji = (prizeKey) => {
+                    switch (prizeKey) {
+                        case 'first': return '🏆';
+                        case 'second': return '🥈';
+                        case 'third': return '🥉';
+                        default: return '🍭';
+                    }
+                };
+
+                // 최종 당첨 카드 디자인 스타일링 매칭
+                const getPrizeCardClass = (prizeKey) => {
+                    switch (prizeKey) {
+                        case 'first': 
+                            return 'bg-gradient-to-br from-amber-500 via-amber-600 to-amber-950 border-amber-400 text-amber-100 shadow-amber-500/20';
+                        case 'second': 
+                            return 'bg-gradient-to-br from-slate-300 via-slate-500 to-slate-800 border-slate-300 text-slate-100 shadow-slate-500/20';
+                        case 'third': 
+                            return 'bg-gradient-to-br from-amber-600 via-amber-800 to-stone-900 border-amber-600 text-amber-200 shadow-amber-800/20';
+                        default: 
+                            return 'bg-gradient-to-br from-purple-800 via-indigo-900 to-slate-950 border-purple-500 text-purple-200 shadow-indigo-500/20';
+                    }
+                };
+
+                // 이름 카드 클릭 시 처리
+                const handleCandidateClick = (person) => {
+                    if (person.drawn) {
+                        activeCandidate.value = person;
+                        revealState.value = 'opened';
+                        currentView.value = 'reveal';
+                        return;
+                    }
+
+                    initAudio();
+                    activeCandidate.value = person;
+                    revealState.value = 'waiting';
+                    countdownNumber.value = 3;
+                    currentView.value = 'reveal';
+                };
+
+                // 극적인 확률 계산 모델 (확률 백 설계)
+                const drawPrize = () => {
+                    const firstLeft = Math.max(0, prizes.value.first.limit - getWonCount('first'));
+                    const secondLeft = Math.max(0, prizes.value.second.limit - getWonCount('second'));
+                    const thirdLeft = Math.max(0, prizes.value.third.limit - getWonCount('third'));
+
+                    let selectedPrizeKey = 'blank';
+
+                    if (!includeBlank.value) {
+                        // 100% 당첨 모드
+                        const pool = [];
+                        for (let i = 0; i < firstLeft; i++) pool.push('first');
+                        for (let i = 0; i < secondLeft; i++) pool.push('second');
+                        for (let i = 0; i < thirdLeft; i++) pool.push('third');
+
+                        if (pool.length > 0) {
+                            const randomIndex = Math.floor(Math.random() * pool.length);
+                            selectedPrizeKey = pool[randomIndex];
+                        } else {
+                            selectedPrizeKey = 'blank';
+                        }
+                    } else {
+                        // 꽝 포함 가중치형 확률 모드
+                        let firstWeight = 0;
+                        let secondWeight = 0;
+                        let thirdWeight = 0;
+                        let blankWeight = 100;
+
+                        if (currentProbMode.value === 'normal') {
+                            firstWeight = firstLeft > 0 ? 3 : 0;
+                            secondWeight = secondLeft > 0 ? 12 : 0;
+                            thirdWeight = thirdLeft > 0 ? 25 : 0;
+                            blankWeight = 60;
+                        } else if (currentProbMode.value === 'spicy') {
+                            firstWeight = firstLeft > 0 ? 1 : 0;
+                            secondWeight = secondLeft > 0 ? 4 : 0;
+                            thirdWeight = thirdLeft > 0 ? 10 : 0;
+                            blankWeight = 85;
+                        }
+
+                        const totalWeight = firstWeight + secondWeight + thirdWeight + blankWeight;
+                        const randomVal = Math.random() * totalWeight;
+
+                        if (randomVal < firstWeight) {
+                            selectedPrizeKey = 'first';
+                        } else if (randomVal < firstWeight + secondWeight) {
+                            selectedPrizeKey = 'second';
+                        } else if (randomVal < firstWeight + secondWeight + thirdWeight) {
+                            selectedPrizeKey = 'third';
+                        } else {
+                            selectedPrizeKey = 'blank';
+                        }
+                    }
+
+                    // 후보 정보 갱신 및 당첨 상품 매핑
+                    activeCandidate.value.drawn = true;
+                    activeCandidate.value.prizeKey = selectedPrizeKey;
+                    activeCandidate.value.prizeName = prizes.value[selectedPrizeKey].name;
+                };
+
+                // 가속도가 가미된 3초 카운트다운 시작
+                const startCountdown = () => {
+                    if (revealState.value !== 'waiting') return;
+                    
+                    revealState.value = 'counting';
+                    countdownNumber.value = 3;
+
+                    const startTime = Date.now();
+                    const totalDuration = 3000; // 3초
+
+                    const tick = () => {
+                        const elapsed = Date.now() - startTime;
+                        
+                        if (elapsed >= totalDuration) {
+                            revealState.value = 'opened';
+                            drawPrize();
+                            playClimax();
+                            triggerConfettiBurst(activeCandidate.value.prizeKey);
+                            return;
+                        }
+
+                        const remaining = totalDuration - elapsed;
+                        countdownNumber.value = Math.ceil(remaining / 1000);
+
+                        const progress = elapsed / totalDuration;
+                        const thumpSpeed = Math.max(28, 85 - progress * 57); 
+                        const thumpPitch = 60 + progress * 70; 
+
+                        playThump(audioCtx.currentTime, thumpPitch);
+                        setTimeout(tick, thumpSpeed);
+                    };
+
+                    tick();
+                };
+
+                // 대시보드로 복귀
+                const closeReveal = () => {
+                    currentView.value = 'board';
+                };
+
+                // 화려한 당첨 축하 폭죽 세레머니
+                const triggerConfettiBurst = (prizeKey) => {
+                    let particleCount = 70;
+                    let colors = ['#a855f7', '#6366f1', '#ec4899', '#3b82f6', '#10b981'];
+
+                    if (prizeKey === 'first') {
+                        particleCount = 200;
+                        colors = ['#fbbf24', '#f59e0b', '#d97706', '#fffbeb', '#fef3c7'];
+                        
+                        const duration = 2 * 1000;
+                        const end = Date.now() + duration;
+
+                        (function frame() {
+                            confetti({
+                                particleCount: 5,
+                                angle: 60,
+                                spread: 55,
+                                origin: { x: 0, y: 0.8 },
+                                colors: colors
+                            });
+                            confetti({
+                                particleCount: 5,
+                                angle: 120,
+                                spread: 55,
+                                origin: { x: 1, y: 0.8 },
+                                colors: colors
+                            });
+
+                            if (Date.now() < end) {
+                                requestAnimationFrame(frame);
+                            }
+                        }());
+                    } else if (prizeKey === 'second') {
+                        particleCount = 130;
+                        colors = ['#cbd5e1', '#94a3b8', '#64748b', '#f1f5f9'];
+                    } else if (prizeKey === 'third') {
+                        particleCount = 90;
+                        colors = ['#b45309', '#d97706', '#92400e', '#f7fee7'];
+                    } else {
+                        particleCount = 40;
+                        colors = ['#ec4899', '#f472b6', '#fce7f3'];
+                    }
+
+                    confetti({
+                        particleCount: particleCount,
+                        spread: 80,
+                        origin: { y: 0.6 },
+                        colors: colors
+                    });
+                };
+
+                // 로컬 상태를 클라우드에 갱신하는 공통 모듈
+                const syncToCloud = async () => {
+                    if (!db || !isCloudActive) return;
+                    try {
+                        // Strict Path 준수: /artifacts/{appId}/public/data/{collectionName}/{documentId}
+                        const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'session', 'current');
+                        await setDoc(docRef, {
+                            currentView: currentView.value,
+                            rawNamesInput: rawNamesInput.value,
+                            includeBlank: includeBlank.value,
+                            currentProbMode: currentProbMode.value,
+                            prizes: JSON.parse(JSON.stringify(prizes.value)),
+                            candidates: JSON.parse(JSON.stringify(candidates.value)),
+                            activeCandidate: activeCandidate.value ? JSON.parse(JSON.stringify(activeCandidate.value)) : null,
+                            revealState: revealState.value,
+                            countdownNumber: countdownNumber.value,
+                            lastUpdated: Date.now()
+                        });
+                    } catch (e) {
+                        console.error("Cloud saving failed:", e);
+                    }
+                };
+
+                // 클라우드 데이터를 로컬 반응형 값들에 전파하는 모듈
+                const updateLocalState = (data) => {
+                    isSyncingFromCloud = true;
+                    if (data.currentView !== undefined) currentView.value = data.currentView;
+                    if (data.rawNamesInput !== undefined) rawNamesInput.value = data.rawNamesInput;
+                    if (data.includeBlank !== undefined) includeBlank.value = data.includeBlank;
+                    if (data.currentProbMode !== undefined) currentProbMode.value = data.currentProbMode;
+                    if (data.prizes !== undefined) prizes.value = data.prizes;
+                    if (data.candidates !== undefined) candidates.value = data.candidates;
+                    if (data.activeCandidate !== undefined) activeCandidate.value = data.activeCandidate;
+                    if (data.revealState !== undefined) revealState.value = data.revealState;
+                    if (data.countdownNumber !== undefined) countdownNumber.value = data.countdownNumber;
+
+                    setTimeout(() => {
+                        isSyncingFromCloud = false;
+                    }, 100);
+                };
+
+                // Vue 데이터 변화 감지 후 클라우드 동기화 수행 트리거
+                watch(
+                    [currentView, rawNamesInput, includeBlank, currentProbMode, prizes, candidates, activeCandidate, revealState, countdownNumber],
+                    () => {
+                        if (isSyncingFromCloud) return;
+                        syncToCloud();
+                    },
+                    { deep: true }
+                );
+
+                // 컴포넌트 첫 구동 시 Firebase 세션 로드 및 실시간 스트림 관측 개시
+                onMounted(async () => {
+                    if (!db || !auth) {
+                        // 클라우드가 설정되어 있지 않은 환경(오프라인 등)에서는 가볍게 세션 즉시 활성화
+                        isDatabaseLoaded.value = true;
+                        return;
+                    }
+
+                    try {
+                        // RULE 3 - Custom Token 우선 검증 및 로그인 처리 선행
+                        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                            await signInWithCustomToken(auth, __initial_auth_token);
+                        } else {
+                            await signInAnonymously(auth);
+                        }
+                    } catch (err) {
+                        console.error("Firebase Authentication Error:", err);
+                        isDatabaseLoaded.value = true;
+                        return;
+                    }
+
+                    // 로그인 성공 후 데이터 실시간 수신 대기 (RULE 1 Strict Path 준수)
+                    const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'session', 'current');
+                    onSnapshot(docRef, (snap) => {
+                        if (snap.exists()) {
+                            updateLocalState(snap.data());
+                        } else {
+                            // 최초 로딩 시 데이터 세션 문서 생성
+                            syncToCloud();
+                        }
+                        isDatabaseLoaded.value = true;
+                    }, (error) => {
+                        console.error("Firestore listening failed:", error);
+                        isDatabaseLoaded.value = true;
+                    });
+                });
+
+                return {
+                    currentView,
+                    rawNamesInput,
+                    includeBlank,
+                    currentProbMode,
+                    activeTab,
+                    searchQuery,
+                    showResetModal,
+                    prizes,
+                    probabilityModes,
+                    candidates,
+                    activeCandidate,
+                    revealState,
+                    countdownNumber,
+                    filteredCandidates,
+                    isDatabaseLoaded,
+                    isCloudActive,
+                    getWonCount,
+                    getDrawnCount,
+                    getPrizeBadgeClass,
+                    getPrizeTextClass,
+                    getPrizeEmoji,
+                    getPrizeCardClass,
+                    loadSampleNames,
+                    startEvent,
+                    resetEvent,
+                    handleCandidateClick,
+                    startCountdown,
+                    closeReveal
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>
